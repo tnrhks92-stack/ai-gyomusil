@@ -203,6 +203,9 @@ button,input,select,textarea{font:inherit;color:inherit}
 .pq textarea{width:100%;min-height:90px;font:inherit;font-size:14px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--sheet);color:var(--ink);box-sizing:border-box}
 .pq .fb{margin-top:8px}
 #printArea{display:none}
+.pdf-sheet{width:760px;background:#fff;color:#000;padding:0;font-size:14px;line-height:1.65}
+.pdf-sheet table{border-collapse:collapse;width:100%}.pdf-sheet th,.pdf-sheet td{border:1px solid #999;padding:4px 6px;vertical-align:top;color:#000}
+.pdf-sheet *{color:#000 !important}
 @media print{
   @page{size:A4;margin:15mm 14mm}
   html,body{background:#fff !important;height:auto !important;overflow:visible !important}
@@ -1887,9 +1890,7 @@ function finishRender(id, r){
   if (id==='pa' && !r.truncated) renderPa(lastRaw);
   if (id==='min'){
     const row = document.createElement('div'); row.className = 'row'; row.style.margin = '12px 0 0';
-    const pr = document.createElement('button'); pr.type = 'button'; pr.className = 'btn sm'; pr.textContent = '인쇄 (PDF로 저장)';
-    pr.addEventListener('click', printResult);
-    row.appendChild(pr); $('#resBody').appendChild(row);
+    printButtons(row, '최소 성취수준 보장 지도'); $('#resBody').appendChild(row);
   }
   if (id==='record'){
     const s = pickPolished(lastRaw);
@@ -2370,6 +2371,36 @@ function preparePrint(){
 }
 function printResult(){ preparePrint(); try{ window.print(); }catch(e){ toast('이 화면에서는 인쇄를 열 수 없어요. [결과 복사]로 한글·워드에 붙여넣어 인쇄하세요.'); } }
 window.addEventListener('beforeprint', preparePrint);
+/* PDF 파일로 바로 저장 (인쇄 창이 막힌 화면에서도 동작) — 결과 글만 이 브라우저 안에서 그림으로 바꿔 A4 PDF로 만듦 */
+let h2pReady = null;
+function h2p(){
+  if (window.html2pdf) return Promise.resolve(window.html2pdf);
+  return h2pReady || (h2pReady = new Promise((ok, bad) => { const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js'; sc.onload = () => ok(window.html2pdf); sc.onerror = () => { h2pReady = null; bad(new Error('PDF 도구를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.')); }; document.head.appendChild(sc); }));
+}
+async function savePdf(btn, name){
+  const src = $('#resBody'); if (!src || !src.innerHTML.trim()){ toast('저장할 결과가 없어요.'); return; }
+  const label = btn.textContent; btn.disabled = true; btn.textContent = 'PDF 만드는 중…';
+  const box = document.createElement('div'); box.className = 'pdf-sheet md';
+  try{
+    const lib = await h2p();
+    const c = src.cloneNode(true); c.removeAttribute('id');
+    c.querySelectorAll('.practice, .row, button, input, textarea, select').forEach(e => e.remove());
+    box.appendChild(c);
+    const fname = (name || 'AI교무실 결과').replace(/[\\/:*?"<>|]/g,'').slice(0, 80) + '.pdf';
+    const blob = await lib().set({ margin:[12,12,12,12], filename:fname, image:{ type:'jpeg', quality:0.95 }, html2canvas:{ scale:2, backgroundColor:'#ffffff', scrollX:0, scrollY:0 }, jsPDF:{ unit:'mm', format:'a4', orientation:'portrait' }, pagebreak:{ mode:['css','legacy'], avoid:['tr','li','h3','blockquote'] } }).from(box).outputPdf('blob');
+    if (downloads){ await downloads.save({ filename: fname, data: new Uint8Array(await blob.arrayBuffer()) }); }
+    else { const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = fname; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(url); a.remove(); }, 1500); }
+    toast('PDF로 저장했어요.');
+  }catch(e){ toast(e && e.code === 'declined' ? '저장을 취소했어요.' : 'PDF를 만들지 못했어요. ' + ((e && e.message) || '')); }
+  finally{ box.remove(); btn.disabled = false; btn.textContent = label; }
+}
+function printButtons(row, name){
+  const a = document.createElement('button'); a.type = 'button'; a.className = 'btn sm primary'; a.textContent = 'PDF 파일로 저장';
+  a.addEventListener('click', () => savePdf(a, name));
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sm'; b.textContent = '인쇄';
+  b.addEventListener('click', printResult);
+  row.appendChild(a); row.appendChild(b);
+}
 function sgWhy(st){ return st === 'head' ? '머리말·쪽번호' : st === 'grade' ? '성적 줄' : String(st || '').replace(/^drop:/, ''); }
 function sgForm(r){
   const out = []; let cur, html = '';
@@ -2462,9 +2493,7 @@ function renderSgb(text, truncated){
   if (!qs.length) return;
   const body = $('#resBody');
   const tools = document.createElement('div'); tools.className = 'row'; tools.style.margin = '12px 0 0';
-  const pr = document.createElement('button'); pr.type='button'; pr.className='btn sm'; pr.textContent='질문지 인쇄 (PDF로 저장)';
-  pr.addEventListener('click', printResult);
-  tools.appendChild(pr); body.appendChild(tools);
+  printButtons(tools, '면접 예상 질문지'); body.appendChild(tools);
   const box = document.createElement('div'); box.className = 'practice';
   box.innerHTML = '<h3 style="margin:0 0 4px;font-size:16px">답변 연습</h3><p class="hint" style="margin:0">질문마다 답을 써 보고 [AI 피드백]을 누르면 5점 척도로 평가하고 다듬은 답변 예시를 보여 줘요. 답변도 저장되지 않아요.</p>';
   qs.forEach(q=>{
