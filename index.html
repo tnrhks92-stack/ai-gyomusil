@@ -206,6 +206,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .pdf-sheet{width:760px;background:#fff;color:#000;padding:0;font-size:14px;line-height:1.65}
 .pdf-sheet table{border-collapse:collapse;width:100%}.pdf-sheet th,.pdf-sheet td{border:1px solid #999;padding:4px 6px;vertical-align:top;color:#000}
 .pdf-sheet *{color:#000 !important}
+.pdf-sheet .qblk{padding:4px 0 8px;border-bottom:1px dashed #bbb}
 @media print{
   @page{size:A4;margin:15mm 14mm}
   html,body{background:#fff !important;height:auto !important;overflow:visible !important}
@@ -215,7 +216,8 @@ button,input,select,textarea{font:inherit;color:inherit}
   #printArea h1,#printArea h2,#printArea h3{break-after:avoid;page-break-after:avoid}
   #printArea table{border-collapse:collapse;width:100%}
   #printArea th,#printArea td{border:1px solid #999;padding:4px 6px;vertical-align:top}
-  #printArea tr,#printArea li,#printArea blockquote{break-inside:avoid;page-break-inside:avoid}
+  #printArea tr,#printArea li,#printArea blockquote,#printArea .qblk{break-inside:avoid;page-break-inside:avoid}
+  #printArea .qblk{padding:4px 0 6px;border-bottom:1px dashed #bbb}
 }
 .drop{border:1.5px dashed var(--line);border-radius:12px;padding:16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:var(--sheet);transition:background .15s,border-color .15s}
 .drop.over{background:var(--sky-2);border-color:var(--ink)}
@@ -2361,15 +2363,64 @@ function sgShow(r){
 }
 /* 가린 곳 눈으로 확인: ① PDF 원본 위에 덮기 ② 생기부 양식처럼 정리 ③ 보낼 글 고치기 */
 /* 인쇄: 결과만 문서 맨 앞에 따로 복사해서 1쪽부터 나오게 */
+/* 인쇄용 복사본: 질문 하나(Q + 근거·꼬리 질문 등)를 한 덩어리로 묶어 쪽이 바뀌어도 잘리지 않게 */
+function printCopy(){
+  const src = $('#resBody'); if (!src || !src.innerHTML.trim()) return null;
+  const c = src.cloneNode(true); c.removeAttribute('id');
+  c.querySelectorAll('.practice, .row, button, input, textarea, select').forEach(e => e.remove());
+  const isQ = el => /^\s*Q\s*\d+\s*[.)]/.test(el.textContent || '') && /^(P|H3|H4|H5|LI)$/.test(el.tagName);
+  const isH = el => /^H[1-3]$/.test(el.tagName);
+  const kids = [...c.children]; let blk = null, pendH = null;
+  kids.forEach(el => {
+    if (isH(el) && !isQ(el)){ blk = null; pendH = el; return; }
+    if (isQ(el)){ blk = document.createElement('div'); blk.className = 'qblk'; el.before(blk); if (pendH){ blk.appendChild(pendH); pendH = null; } blk.appendChild(el); return; }
+    if (blk) blk.appendChild(el);
+    else if (pendH){ const g = document.createElement('div'); g.className = 'qblk'; pendH.before(g); g.appendChild(pendH); g.appendChild(el); pendH = null; }
+  });
+  return c;
+}
+function printDoc(){
+  const c = printCopy(); if (!c) return '';
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>AI 교무실 결과</title><style>
+@page{size:A4;margin:14mm 13mm}
+body{font-family:'Pretendard','Malgun Gothic','Apple SD Gothic Neo',sans-serif;color:#000;font-size:10.5pt;line-height:1.55;margin:0}
+h1,h2,h3{font-size:13pt;margin:12px 0 6px}h4{font-size:11pt;margin:8px 0 4px}
+p{margin:4px 0}ul,ol{margin:3px 0 6px;padding-left:20px}li{margin:1px 0}
+table{border-collapse:collapse;width:100%;margin:6px 0}th,td{border:1px solid #888;padding:3px 6px;vertical-align:top;text-align:left}
+.qblk{break-inside:avoid;page-break-inside:avoid;padding:4px 0 6px;border-bottom:1px dashed #bbb}
+tr,blockquote{break-inside:avoid;page-break-inside:avoid}
+.bar{position:sticky;top:0;background:#f3f4f6;border-bottom:1px solid #ccc;padding:10px 14px;font-size:14px;display:flex;gap:10px;align-items:center}
+.bar button{font:inherit;padding:6px 14px;border-radius:8px;border:1px solid #333;background:#111;color:#fff;cursor:pointer}
+.wrap{max-width:780px;margin:0 auto;padding:14px}
+@media print{.bar{display:none}.wrap{padding:0;max-width:none}}
+</style></head><body><div class="bar"><button onclick="print()">인쇄하기</button><span>인쇄 창이 뜨지 않으면 버튼을 누르거나 Ctrl+P를 누르세요.</span></div><div class="wrap">${c.innerHTML}</div><script>let seen=false;addEventListener('beforeprint',()=>seen=true);addEventListener('load',()=>setTimeout(()=>{print();setTimeout(()=>{if(!seen){document.querySelector('.bar span').textContent='이 창에서도 인쇄가 막혀 있어요. 앱 화면의 [PDF 파일로 저장]으로 저장한 뒤 그 PDF를 인쇄하세요.';}},700);},300));<\/script></body></html>`;
+}
 function preparePrint(){
   const src = $('#resBody'); if (!src || !src.innerHTML.trim()) return;
   let pa = document.getElementById('printArea');
   if (!pa){ pa = document.createElement('div'); pa.id = 'printArea'; document.body.appendChild(pa); }
-  const c = src.cloneNode(true); c.removeAttribute('id');
-  c.querySelectorAll('.practice, .row, button, input, textarea, select').forEach(e => e.remove());
+  const c = printCopy(); if (!c) return;
   pa.innerHTML = ''; pa.appendChild(c);
 }
-function printResult(){ preparePrint(); try{ window.print(); }catch(e){ toast('이 화면에서는 인쇄를 열 수 없어요. [결과 복사]로 한글·워드에 붙여넣어 인쇄하세요.'); } }
+let printSeen = false;
+window.addEventListener('beforeprint', () => { printSeen = true; });
+// 인쇄 창이 막힌 화면(예: Claude 안의 앱 화면)에서는 window.print()가 아무 일 없이 끝남 → PDF 저장으로 대신함
+function printResult(ev){
+  const btn = ev && ev.currentTarget; preparePrint(); printSeen = false;
+  let ok = true; try{ window.print(); }catch(e){ ok = false; }
+  setTimeout(() => {
+    if (ok && printSeen) return;
+    // 이 화면에서 인쇄 창이 막혔으면: 인쇄용 새 창을 열어 그 창에서 인쇄
+    let w = null; try{ w = window.open('', '_blank'); }catch(e){}
+    if (w){
+      try{ w.document.open(); w.document.write(printDoc()); w.document.close(); toast('새 창에서 인쇄 창을 열었어요. 인쇄 창이 안 보이면 새 창의 [인쇄하기]를 누르세요.'); return; }
+      catch(e){ try{ w.close(); }catch(_){} }
+    }
+    toast('이 화면에서는 인쇄 창과 새 창이 모두 막혀 있어요. 대신 PDF 파일로 저장할게요. 저장된 PDF를 열어 인쇄하세요.');
+    const pdfBtn = btn && btn.parentNode && [...btn.parentNode.querySelectorAll('button')].find(b => /PDF/.test(b.textContent));
+    if (pdfBtn) pdfBtn.click();
+  }, 600);
+}
 window.addEventListener('beforeprint', preparePrint);
 /* PDF 파일로 바로 저장 (인쇄 창이 막힌 화면에서도 동작) — 결과 글만 이 브라우저 안에서 그림으로 바꿔 A4 PDF로 만듦 */
 let h2pReady = null;
@@ -2383,11 +2434,9 @@ async function savePdf(btn, name){
   const box = document.createElement('div'); box.className = 'pdf-sheet md';
   try{
     const lib = await h2p();
-    const c = src.cloneNode(true); c.removeAttribute('id');
-    c.querySelectorAll('.practice, .row, button, input, textarea, select').forEach(e => e.remove());
-    box.appendChild(c);
+    box.appendChild(printCopy());
     const fname = (name || 'AI교무실 결과').replace(/[\\/:*?"<>|]/g,'').slice(0, 80) + '.pdf';
-    const blob = await lib().set({ margin:[12,12,12,12], filename:fname, image:{ type:'jpeg', quality:0.95 }, html2canvas:{ scale:2, backgroundColor:'#ffffff', scrollX:0, scrollY:0 }, jsPDF:{ unit:'mm', format:'a4', orientation:'portrait' }, pagebreak:{ mode:['css','legacy'], avoid:['tr','li','h3','blockquote'] } }).from(box).outputPdf('blob');
+    const blob = await lib().set({ margin:[12,12,12,12], filename:fname, image:{ type:'jpeg', quality:0.95 }, html2canvas:{ scale:2, backgroundColor:'#ffffff', scrollX:0, scrollY:0 }, jsPDF:{ unit:'mm', format:'a4', orientation:'portrait' }, pagebreak:{ mode:['css','legacy'], avoid:['.qblk','tr','blockquote'] } }).from(box).outputPdf('blob');
     if (downloads){ await downloads.save({ filename: fname, data: new Uint8Array(await blob.arrayBuffer()) }); }
     else { const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = fname; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(url); a.remove(); }, 1500); }
     toast('PDF로 저장했어요.');
